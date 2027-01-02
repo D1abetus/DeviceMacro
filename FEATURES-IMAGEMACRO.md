@@ -42,6 +42,7 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [Macro Recorder](FEATURES
 | File > Make a macro that finds this | Makes a macro that looks for the image, or the selected part, on the screen and moves the mouse there. |
 | File > Convert files | Makes copies of many images in another format or size. |
 | Edit | Undo, redo, cut, copy, paste, delete and fill. |
+| Many layers | Each layer has a check box. Shift and a click chooses all between two layers, Ctrl and a click one more, and Ctrl+A all of them after a click on the list (Ctrl+Shift+A always). The chosen layers are moved, copied, deleted, hidden and joined together, and their color, thickness and opacity change together. |
 | History | A list of what was done, above the layers, with Undo and Redo below it. A click goes back to how the image was then, or forward again. Drag the gap between the list and the layers to give one of them more room. |
 | Edit > Settings and shortcuts | Changes the shortcut of every tool and menu line, and what happens when an image is pasted or dropped. The shortcuts are on the home page in **Settings > Shortcuts > ImageMacro** too. |
 | Select | Everything, nothing, the other parts, or a soft edge for the selection. |

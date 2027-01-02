@@ -24,6 +24,12 @@ public sealed partial class ImagePart
         var buttons = Ui.Row(_undoBelow, _redoBelow);
         buttons.Spacing = 4;
         var list = new Border { Background = Ui.Well, CornerRadius = new CornerRadius(6), Padding = new Thickness(6), Child = new ScrollViewer { Content = _steps } };
+        // The row of options above can get higher, and then there is less room here. The step that was in sight stays there.
+        ((ScrollViewer)list.Child).SizeChanged += (sender, e) =>
+        {
+            if (_shownStep == null || _rowSteps.IndexOf(_shownStep) is not (>= 0 and var at) || ((ScrollViewer)sender!).Offset.Y is var top && (_steps.Children[at].Bounds.Top > top + e.PreviousSize.Height || _steps.Children[at].Bounds.Bottom < top)) return;
+            Dispatcher.UIThread.Post(() => { if (at < _steps.Children.Count) _steps.Children[at].BringIntoView(); }, DispatcherPriority.Background);
+        };
         var all = new Grid { RowDefinitions = new("Auto,*,Auto"), RowSpacing = 8, Children = { Ui.Heading("History"), list, buttons } };
         foreach (var (i, c) in all.Children.Index()) Grid.SetRow(c, i);
         return all;
@@ -50,7 +56,11 @@ public sealed partial class ImagePart
             c.Opacity = i > now ? 0.45 : 1;
         }
         var shown = now < 0 ? null : steps[now];
-        if (shown != null && shown != _shownStep) Dispatcher.UIThread.Post(() => { if (_rowSteps.IndexOf(shown) is >= 0 and var at) _steps.Children[at].BringIntoView(); }, DispatcherPriority.Background);
+        if (shown != null && shown != _shownStep) Dispatcher.UIThread.Post(() =>
+        {
+            if (_rowSteps.IndexOf(shown) is not (>= 0 and var at)) return;
+            _steps.Children[at].BringIntoView();
+        }, DispatcherPriority.Background);
         _shownStep = shown;
 
         void Drop(int i)
@@ -103,7 +113,7 @@ public sealed partial class ImagePart
             "Select" or "Select all" or "Select the other parts" or "Soft edge" => Tool(ImageTool.SelectBox),
             "Deselect" => "M2,5 V2 H5 M8,2 H12 M15,2 H18 V5 M18,8 V12 M18,15 V18 H15 M12,18 H8 M5,18 H2 V15 M2,12 V8 M7,7 L13,13 M13,7 L7,13",
             "Move selection" => Tool(ImageTool.MoveSelection),
-            "Move" or "Change size" => Tool(ImageTool.Move),
+            "Move" or "Move layers" or "Change size" => Tool(ImageTool.Move),
             "Paint" => Tool(ImageTool.Brush),
             "Erase" => Tool(ImageTool.Eraser),
             "Fill" => Tool(ImageTool.Fill),
@@ -116,11 +126,11 @@ public sealed partial class ImagePart
             "Turn left" => ImageTools.TurnLeft,
             "Mirror" => "M10,2 V18 M7,5 L2,16 H7 Z M13,5 L18,16 H13 Z",
             "New layer" or "Add a layer" => ImageTools.Plus,
-            "Copy the layer" => ClipTools.Copy,
+            "Copy the layer" or "Copy layers" => ClipTools.Copy,
             "Move the layer" => "M6,16 V4 M3,7 L6,4 L9,7 M14,4 V16 M11,13 L14,16 L17,13",
             "Join layers" => ImageTools.Merge,
             "Join all layers" => ImageTools.MergeAll,
-            "Delete" or "Delete the layer" => ClipTools.Delete,
+            "Delete" or "Delete the layer" or "Delete layers" => ClipTools.Delete,
             "Hide a layer" => ImageTools.NoEye,
             "Show a layer" => ImageTools.Eye,
             "Rename the layer" or "Change the text" => Tool(ImageTool.Text),

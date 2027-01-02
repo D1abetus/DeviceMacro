@@ -802,6 +802,138 @@ public class ImageWishTests
     }
 
     [AvaloniaFact]
+    public void Many_layers_are_chosen_and_changed_together()
+    {
+        var (model, w, part) = OpenScene();
+        using var _ = model;
+        part.SetImage(ImageDoc.Empty(1100, 620, SKColors.White), "Many");
+        Jobs();
+        void Draw(ImageTool tool, int x)
+        {
+            part.Use(tool);
+            Pull(w, Spot(w, x, 100), Spot(w, x + 100, 200));
+        }
+        Draw(ImageTool.Rectangle, 100);
+        Draw(ImageTool.Ellipse, 300);
+        Press(part, "New layer");
+        part.View.Settings.BrushSize = 40;
+        Draw(ImageTool.Brush, 500);
+        Draw(ImageTool.Arrow, 700);
+        part.Use(ImageTool.Move);
+        Jobs();
+        string[] Names() => [.. part.Image!.Layers.Select(l => l.Name)];
+        string Chosen() => string.Join(",", part.Image!.Chosen);
+        Point On(string name)
+        {
+            var c = One<Control>(part, "Layer " + name);
+            return c.TranslatePoint(new(c.Bounds.Width - 20, c.Bounds.Height / 2), w)!.Value;
+        }
+        void Click(string name, RawInputModifiers with = RawInputModifiers.None)
+        {
+            w.MouseDown(On(name), Avalonia.Input.MouseButton.Left, with);
+            w.MouseUp(On(name), Avalonia.Input.MouseButton.Left, with);
+            Jobs();
+        }
+        void Tick(string name)
+        {
+            var c = One<CheckBox>(part, "Choose " + name);
+            var at = c.TranslatePoint(new(c.Bounds.Width / 2, c.Bounds.Height / 2), w)!.Value;
+            w.MouseDown(at, Avalonia.Input.MouseButton.Left);
+            w.MouseUp(at, Avalonia.Input.MouseButton.Left);
+            Jobs();
+        }
+        SKRect Box(int i) => part.Image!.Layers[i] is var l && l.Mark is { } m ? m.Bounds : Pixel.Bounds(l.Pixels!);
+        void Moved(SKRect was, SKRect now, float x, float y) => Assert.InRange(Math.Abs(now.Left - was.Left - x) + Math.Abs(now.Top - was.Top - y), 0, 2);
+        Assert.Equal(["Background", "Rectangle", "Ellipse", "Layer 4", "Arrow"], Names());
+
+        // The check marks, one click, Ctrl and Shift.
+        Assert.Equal("4", Chosen());
+        Tick("Rectangle");
+        Assert.Equal("1,4", Chosen());
+        Tick("Arrow");
+        Assert.Equal("1", Chosen());
+        Tick("Rectangle");
+        Assert.Equal("1", Chosen());
+        Click("Arrow", RawInputModifiers.Control);
+        Assert.Equal("1,4", Chosen());
+        Click("Rectangle");
+        Assert.Equal("1", Chosen());
+        Click("Arrow", RawInputModifiers.Shift);
+        Assert.Equal("1,2,3,4", Chosen());
+        UiTests.Shot(w, "wish-many");
+
+        // All of them are moved with the mouse and the arrow keys, and Undo takes them back together.
+        var was = Enumerable.Range(0, 5).Select(Box).ToList();
+        Pull(w, Spot(w, 350, 100), Spot(w, 410, 300), shot: "wish-many-drag");
+        Assert.Equal("1,2,3,4", Chosen());
+        for (int i = 1; i < 5; i++) Moved(was[i], Box(i), 60, 200);
+        Push(w, Key.Right, RawInputModifiers.Shift);
+        for (int i = 1; i < 5; i++) Moved(was[i], Box(i), 70, 200);
+        Moved(was[0], Box(0), 0, 0);
+        // What goes over the edge comes back.
+        for (int i = 0; i < 40; i++) Push(w, Key.Down, RawInputModifiers.Shift);
+        for (int i = 0; i < 40; i++) Push(w, Key.Up, RawInputModifiers.Shift);
+        Moved(was[3], Box(3), 70, 200);
+        Assert.Equal(was[3].Height, Box(3).Height);
+        while (part.Image!.Layers[1].Mark!.Bounds != was[1]) Push(w, Key.Z, RawInputModifiers.Control);
+        for (int i = 0; i < 5; i++) Moved(was[i], Box(i), 0, 0);
+
+        // The color is for all marks, as all of them are chosen.
+        One<Button>(part, "#3CCB7F").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Jobs();
+        Assert.All(new[] { 1, 2, 4 }, i => Assert.Equal(SKColor.Parse("#3CCB7F"), part.Image!.Layers[i].Mark!.Color));
+        // The order, copies, hiding, joining and deleting.
+        Click("Ellipse");
+        Click("Arrow", RawInputModifiers.Control);
+        Press(part, "Layer down");
+        Assert.Equal(["Background", "Ellipse", "Rectangle", "Arrow", "Layer 4"], Names());
+        Assert.Equal("1,3", Chosen());
+        Press(part, "Copy the layer");
+        Assert.Equal(["Background", "Ellipse", "Rectangle", "Arrow", "Ellipse copy", "Arrow copy", "Layer 4"], Names());
+        Assert.Equal("4,5", Chosen());
+        Press(part, "Join with the one below");
+        Assert.Equal(["Background", "Ellipse", "Rectangle", "Arrow", "Ellipse copy", "Layer 4"], Names());
+        Assert.NotNull(part.Image!.Layer.Pixels);
+        Click("Rectangle", RawInputModifiers.Shift);
+        Assert.Equal("2,3,4", Chosen());
+        Pull(w, On("Arrow"), On("Background") + new Point(0, 15));
+        Assert.Equal(["Rectangle", "Arrow", "Ellipse copy", "Background", "Ellipse", "Layer 4"], Names());
+        Assert.Equal("0,1,2", Chosen());
+        part.View.Focus();
+        Push(w, Key.Delete);
+        Assert.Equal(["Background", "Ellipse", "Layer 4"], Names());
+
+        // Ctrl+A is for the layers after a click on them, and for the whole image after a click on that.
+        Click("Ellipse");
+        Push(w, Key.A, RawInputModifiers.Control);
+        Assert.Equal("0,1,2", Chosen());
+        Assert.Null(part.Image!.Selected);
+        UiTests.Shot(w, "wish-many-all");
+        var step = part.GetVisualDescendants().OfType<Border>().Last(b => AutomationProperties.GetName(b)?.StartsWith("Step ") == true);
+        var seen = step.FindAncestorOfType<ScrollViewer>()!;
+        Assert.InRange(step.TranslatePoint(new(0, step.Bounds.Height), seen)!.Value.Y, 0, seen.Bounds.Height + 1);
+        Push(w, Key.Delete);
+        Assert.True(Says(w, "at least one layer"));
+        Click("Ellipse");
+        Pull(w, Spot(w, 1000, 550), Spot(w, 1000, 550));
+        Push(w, Key.A, RawInputModifiers.Control);
+        Assert.Equal(new SKRectI(0, 0, 1100, 620), part.Image!.Selected!.Bounds);
+        Assert.False(part.Image.Many);
+        // All layers can move with the whole image selected too.
+        Push(w, Key.A, RawInputModifiers.Control | RawInputModifiers.Shift);
+        was = [.. Enumerable.Range(0, 3).Select(Box)];
+        Push(w, Key.Right, RawInputModifiers.Shift);
+        for (int i = 0; i < 3; i++) Moved(was[i], Box(i), 10, 0);
+        // The keys with Ctrl work after a slider was moved too.
+        Push(w, Key.D, RawInputModifiers.Control);
+        Assert.Null(part.Image!.Selected);
+        One<Slider>(part, "Opacity slider").Focus();
+        Push(w, Key.A, RawInputModifiers.Control);
+        Assert.NotNull(part.Image!.Selected);
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public void The_history_shows_what_was_done()
     {
         var (model, w, part) = OpenScene();

@@ -97,7 +97,7 @@ public sealed partial class ImagePart : AppPart
                 Item("Convert files…", () => _ = AskConvert(), null, "Makes copies of many images in another format or size, without opening them here")),
             Sub("Edit", Needs(_menuUndo), Needs(_menuRedo), new Separator(), Needs(Item("Cut", () => _ = Copy(true), "Ctrl+X")), Needs(Item("Copy", CopyNow, "Ctrl+C", "Copies the selected part of the layer, or all of it")), Needs(Item("Copy everything", () => _ = CopyAll(), "Ctrl+Shift+X", "Copies all layers together")), Item("Paste", () => _ = Paste(), "Ctrl+V", "Asks whether the copied image opens in a tab or goes on this image"), Needs(Item("Delete", Delete, "Delete")), new Separator(),
                 Needs(Item("Fill with the color", FillAll, null, "Fills the selection, or the whole layer")), new Separator(), Item("Settings and shortcuts…", Stay(ShowSettings), null, "Choose the keys for everything in ImageMacro, and what happens when you paste")),
-            Sub("Select", Needs(Item("All", () => Select(Selection.All, "Select all"), "Ctrl+A")), Needs(Item("None", () => Select((_, _) => null), "Ctrl+D"), _needSelection), Needs(Item("The other parts", () => Select((w, h) => Selection.Invert(Image!.Selected, w, h), "Select the other parts"), "Ctrl+I", "Selects what is not selected now")), Needs(Item("Soft edge…", AskFeather), _needSelection)),
+            Sub("Select", Needs(Item("All", () => Select(Selection.All, "Select all"), "Ctrl+A")), Needs(Item("All layers", ChooseAllLayers, "Ctrl+Shift+A", "Chooses all layers, so that they are moved together. Ctrl+A does the same after a click on the list of layers.")), Needs(Item("None", () => Select((_, _) => null), "Ctrl+D"), _needSelection), Needs(Item("The other parts", () => Select((w, h) => Selection.Invert(Image!.Selected, w, h), "Select the other parts"), "Ctrl+I", "Selects what is not selected now")), Needs(Item("Soft edge…", AskFeather), _needSelection)),
             Sub("View", Needs(Item("Zoom in", Stay(() => _view.ZoomTo(_view.Zoomed * 1.25)), "Ctrl+OemPlus"), _needView), Needs(Item("Zoom out", Stay(() => _view.ZoomTo(_view.Zoomed / 1.25)), "Ctrl+OemMinus"), _needView), Needs(Item("Show all", Stay(_view.Fit), "Ctrl+D0"), _needView), Needs(Item("Real size", Stay(() => _view.ZoomTo(1)), "Ctrl+D1"), _needView)),
             Sub("Image", Needs(Item("Crop to the selection", CropToSelection), _needSelection), Needs(Item("Trim the edges", () => Whole("Trim", ImageEdit.Trim), null, "Takes away the see-through or one-colored edges")), new Separator(),
                 Needs(Item("Change the size…", AskResize, "Ctrl+R")), Needs(Item("Room around the image…", AskCanvas, null, "Makes the canvas bigger or smaller without changing what is on it")), new Separator(),
@@ -346,8 +346,9 @@ public sealed partial class ImagePart : AppPart
         if (_history is not { } h || doc == h.Now) return;
         if (what == "Select" && doc.Selected == null) what = "Deselect";
         // A slider that moves is one edit.
-        if (merge && h.Undoes == what && h.Now.Active == doc.Active && h.Redoes == null && !ReferenceEquals(_saved?.Layers, h.Now.Layers)) h.Replace(doc);
+        if (merge && !_chosenSince && h.Undoes == what && h.Now.Active == doc.Active && h.Redoes == null && !ReferenceEquals(_saved?.Layers, h.Now.Layers)) h.Replace(doc);
         else h.Add(doc, what, doc.Layer.Mark is { } m && m != h.Now.Layer.Mark ? m.Kind : null);
+        _chosenSince = false;
         Tell("");
         ShowAll();
     }
@@ -442,8 +443,16 @@ public sealed partial class ImagePart : AppPart
 
     void FillAll() => Do("Fill", d => d.OnPixels() is var i ? i.With(i.Layer with { Pixels = ImageEdit.Fill(PixelsOf(i), d.Selected, _view.Settings.Color) }) : d);
 
-    void Delete() => Do("Delete", d =>
+    void Delete() => Do(Called("Delete", "Delete layers"), d =>
     {
+        if (d.Many)
+        {
+            // Of images only the selected part goes, when there is one. Marks go whole.
+            if (d.Selected is not { } part) return d.Delete();
+            var marks = d.Chosen.Where(i => d.Layers[i].Mark != null).ToList();
+            d = d.WithEach(l => l.Pixels is { } b ? l with { Pixels = ImageEdit.Fill(b, part, SKColors.Transparent) } : l);
+            return marks.Count == 0 ? d : d.Choose(marks, marks[0]).Delete();
+        }
         if (d.Layer.Mark != null) return d.Layers.Count > 1 ? d.Delete() : d;
         return d.Selected != null ? d.With(d.Layer with { Pixels = ImageEdit.Fill(PixelsOf(d), d.Selected, SKColors.Transparent) }) : d.Layers.Count > 1 ? d.Delete() : throw new InvalidOperationException("Select the part to delete first.");
     });
@@ -634,9 +643,9 @@ public sealed partial class ImagePart : AppPart
     async Task Copy(bool cut)
     {
         if (Image is not { } d || _busy || _inPanel || _view.Busy) return;
-        if (PartOf(d.Layer.ToPixels(d.Width, d.Height), d.Selected) is not { } part)
+        if (PartOf(d.Many ? d.RenderChosen() : d.Layer.ToPixels(d.Width, d.Height), d.Selected) is not { } part)
         {
-            Tell("There is nothing to copy on this layer.", true);
+            Tell(d.Many ? "There is nothing to copy on these layers." : "There is nothing to copy on this layer.", true);
             return;
         }
         if (cut) Delete();
@@ -715,7 +724,7 @@ public sealed partial class ImagePart : AppPart
         string keys = ImageKeys.Text(e.Key, e.KeyModifiers);
         var focus = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
         // What is written on the image keeps the keys of a text.
-        if (focus == _box ? !e.KeyModifiers.HasFlag(KeyModifiers.Control) || keys is "Ctrl+C" or "Ctrl+X" or "Ctrl+V" or "Ctrl+A" or "Ctrl+Z" or "Ctrl+Y" or "Ctrl+B" or "Ctrl+I" or "Ctrl+U" || e.KeyModifiers.HasFlag(KeyModifiers.Alt) : focus is TextBox or ComboBox or ComboBoxItem or Slider) return;
+        if (focus == _box ? !e.KeyModifiers.HasFlag(KeyModifiers.Control) || keys is "Ctrl+C" or "Ctrl+X" or "Ctrl+V" or "Ctrl+A" or "Ctrl+Z" or "Ctrl+Y" or "Ctrl+B" or "Ctrl+I" or "Ctrl+U" || e.KeyModifiers.HasFlag(KeyModifiers.Alt) : focus is TextBox or ComboBoxItem || focus is ComboBox or Slider && !e.KeyModifiers.HasFlag(KeyModifiers.Control)) return;
         int step = e.KeyModifiers == KeyModifiers.Shift ? 10 : 1;
         bool moves = _view.Tool is ImageTool.Move or ImageTool.MoveSelection && !_inPanel;
         Action? act = (e.Key, e.KeyModifiers) switch
@@ -737,6 +746,7 @@ public sealed partial class ImagePart : AppPart
             // Many programs have these for Redo too.
             if (command == null && keys == "Ctrl+Shift+Z") command = _commands.First(c => c.Name == "Redo");
             // Delete and the like are not for the image while codes are open over it.
+            if (command?.Name == "All" && _inLayers) command = _commands.First(c => c.Name == "All layers");
             if (command?.On() == true && !(_codes != null && command.Group == "Edit")) act = () => Run(command.Act);
         }
         if (act == null) return;

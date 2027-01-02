@@ -10,6 +10,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using DeviceMacro.Core;
 using SkiaSharp;
 
@@ -382,7 +383,8 @@ public sealed partial class ImagePart
     void ShowMark(Mark m, Action<Control[]> add)
     {
         // Follows the newest version, because the row is not made again while a slider in it moves.
-        void Set(Func<Mark, Mark> change)
+        // The color and the thickness are for all chosen marks, and the rest for those of the same kind.
+        void Set(Func<Mark, Mark> change, bool all = false)
         {
             if (_written is { } text)
             {
@@ -392,12 +394,11 @@ public sealed partial class ImagePart
                 return;
             }
             if (Image is not { Layer.Mark: { } now } d) return;
-            var mark = change(now);
             _keepOptions = true;
-            try { Push(d.With(d.Layer with { Mark = mark, Name = d.Layer.Name == now.Name ? mark.Name : d.Layer.Name }), "Change the mark", true); }
+            try { Push(d.WithEach(l => l.Mark is { } old && (all || old.Kind == now.Kind) && change(old) is var mark ? l with { Mark = mark, Name = l.Name == old.Name ? mark.Name : l.Name } : l), "Change the mark", true); }
             finally { _keepOptions = false; }
         }
-        List<Control> all = [ColorChoice(m.Color, c => Set(x => x with { Color = c }))];
+        List<Control> all = [ColorChoice(m.Color, c => Set(x => x with { Color = c }, true))];
         if (m.Kind == MarkKind.Step) all.Insert(0, ShapeChoice(m.Shape, v => Set(x => x with { Shape = v })));
         if (m.Kind == MarkKind.Figure) all.InsertRange(0, [FigureChoice(m.Figure, v => Set(x => x with { Figure = v })), TurnButton(() => Set(x => x.Turned(1)), m.Quarters)]);
         if (m.HasText)
@@ -408,7 +409,7 @@ public sealed partial class ImagePart
             if (_written != null) all.Add(Ui.Hint("Esc when ready"));
             else all.Add(Ui.Button(m.Kind == MarkKind.Step ? "Edit" : "Change the text", () => { if (Image?.Layer.Mark is { } now) Write(now, false); }, m.Kind == MarkKind.Step ? "Changes the number. Two clicks on it do the same." : "Two clicks on the text do the same"));
         }
-        else if (m.Kind != MarkKind.Highlight) all.Add(Number("Thickness", "", (int)m.Size, 1, 100, v => Set(x => x with { Size = v }), fine: true));
+        else if (m.Kind != MarkKind.Highlight) all.Add(Number("Thickness", "", (int)m.Size, 1, 100, v => Set(x => x with { Size = v }, true), fine: true));
         if (m.Kind is MarkKind.Rectangle or MarkKind.Ellipse or MarkKind.Figure) all.Add(Check("Filled", m.Filled, v => Set(x => x with { Filled = v })));
         add([.. all]);
     }
@@ -432,22 +433,50 @@ public sealed partial class ImagePart
         }
         var buttons = Ui.Row(
             Tool("New layer", ImageTools.Plus, "An empty layer on top of the chosen one", () => Do("New layer", d => d.Add(new() { Name = $"Layer {d.Layers.Count + 1}", Pixels = Pixel.New(d.Width, d.Height) }))),
-            Tool("Copy the layer", ClipTools.Copy, "Makes another one like it", () => Do("Copy the layer", d => d.Add(d.Layer with { Name = d.Layer.Name + " copy" }))),
-            Tool("Layer up", ImageTools.Up, "Over the next one", () => Do("Move the layer", d => d.Move(1))), Tool("Layer down", ImageTools.Down, "Under the next one", () => Do("Move the layer", d => d.Move(-1))),
-            Tool("Join with the one below", ImageTools.Merge, "Makes one layer of the two", () => Do("Join layers", d => d.MergeDown())),
-            Tool("Join all layers", ImageTools.MergeAll, "Makes one layer of all of them, as the image looks now", () => Whole("Join all layers", d => d.Flatten(), true)), Tool("Delete the layer", ClipTools.Delete, "Ctrl+Z brings it back", () => Do("Delete the layer", d => d.Delete())));
+            Tool("Copy the layer", ClipTools.Copy, "Makes another one like it, or like each one that has a check mark", () => Do(Called("Copy the layer", "Copy layers"), d => d.Twice())),
+            Tool("Layer up", ImageTools.Up, "Over the next one", () => Do(Called("Move the layer", "Move layers"), d => d.Move(1))), Tool("Layer down", ImageTools.Down, "Under the next one", () => Do(Called("Move the layer", "Move layers"), d => d.Move(-1))),
+            Tool("Join with the one below", ImageTools.Merge, "Makes one layer of the two. When many have a check mark, they become one.", () => Do("Join layers", d => d.MergeDown())),
+            Tool("Join all layers", ImageTools.MergeAll, "Makes one layer of all of them, as the image looks now", () => Whole("Join all layers", d => d.Flatten(), true)), Tool("Delete the layer", ClipTools.Delete, "Ctrl+Z brings it back", () => Do(Called("Delete the layer", "Delete layers"), d => d.Delete())));
         buttons.Spacing = 4;
-        var list = new Border { Background = Ui.Well, CornerRadius = new CornerRadius(6), Padding = new Thickness(6), Child = new ScrollViewer { Content = new RowDrag(_layers, (from, to) => Run(() => Do("Move the layer", d => d.MoveTo(d.Layers.Count - 1 - from, d.Layers.Count - 1 - to)))) } };
+        var list = new Border { Background = Ui.Well, CornerRadius = new CornerRadius(6), Padding = new Thickness(6), Child = new ScrollViewer { Content = new RowDrag(_layers, (from, to) => Run(() => Do(Called("Move the layer", "Move layers"), d => d.MoveTo(d.Layers.Count - 1 - from, d.Layers.Count - 1 - to)))) } };
+        // Ctrl+A is for the layers after a click on them.
+        AddHandler(PointerPressedEvent, (_, e) => _inLayers = e.Source is Visual v && (v == list || list.IsVisualAncestorOf(v)), RoutingStrategies.Tunnel, true);
         var all = new Grid { RowDefinitions = new("Auto,*,Auto,Auto"), RowSpacing = 8, Children = { Ui.Heading("Layers"), list, buttons, _layerSettings } };
         foreach (var (i, c) in all.Children.Index()) Grid.SetRow(c, i);
         return all;
     }
 
+    bool _inLayers;
+    /// <summary>A layer that was pressed when many were chosen. It is chosen alone when it is let go, if it was not dragged.</summary>
+    int _pressed = -1;
+
+    string Called(string one, string many) => Image?.Many == true ? many : one;
+
+    void ChooseAllLayers()
+    {
+        if (Image is not { } d) return;
+        ChooseLayers(d.Choose(Enumerable.Range(0, d.Layers.Count), d.Active));
+        Tell(d.Layers.Count == 1 ? "The image has only one layer." : $"All {d.Layers.Count} layers are chosen. Click one to choose it alone.");
+    }
+
+    void ChooseLayers(ImageDoc d)
+    {
+        FinishText();
+        if (_history == null || _busy || _inPanel || _view.Busy) return;
+        _history.Replace(d);
+        _chosenSince = true;
+        SetOnMask(false);
+        ShowAll();
+    }
+    /// <summary>Other layers were chosen after the last edit, so the next one is not a part of it.</summary>
+    bool _chosenSince;
+
     void Choose(int layer)
     {
         FinishText();
-        if (_history == null || Image is not { } d || layer == d.Active || _busy || _inPanel) return;
-        _history.Replace(d with { Active = layer });
+        if (_history == null || Image is not { } d || layer == d.Active && !d.Many || _busy || _inPanel) return;
+        _history.Replace(d with { Active = layer, Ticked = [] });
+        _chosenSince = true;
         // The saved version is the same image.
         SetOnMask(false);
         ShowAll();
@@ -498,11 +527,19 @@ public sealed partial class ImagePart
     Control LayerRow(ImageDoc d, int i)
     {
         var l = d.Layers[i];
-        bool chosen = i == d.Active;
-        var eye = ClipTools.Tool(l.Visible ? "Hide the layer" : "Show the layer", l.Visible ? ImageTools.Eye : ImageTools.NoEye, l.Name, () => Do(l.Visible ? "Hide a layer" : "Show a layer", x => x with { Layers = x.Layers.SetItem(i, x.Layers[i] with { Visible = !l.Visible }) }));
+        bool chosen = i == d.Active, ticked = d.Chosen.Contains(i);
+        var tick = new CheckBox { IsChecked = ticked, MinWidth = 0, MinHeight = 0, Padding = default, VerticalAlignment = VerticalAlignment.Center, Focusable = false };
+        AutomationProperties.SetName(tick, "Choose " + l.Name);
+        ToolTip.SetTip(tick, "Choose many layers, and they are moved, copied and deleted together. Shift and a click chooses all between, and Ctrl+A all of them.");
+        tick.Click += (_, _) =>
+        {
+            if (Image is { } now) ChooseLayers(now.Tick(i));
+            _view.Focus();
+        };
+        var eye = ClipTools.Tool(l.Visible ? "Hide the layer" : "Show the layer", l.Visible ? ImageTools.Eye : ImageTools.NoEye, l.Name, () => Do(l.Visible ? "Hide a layer" : "Show a layer", x => x.Chosen.Contains(i) ? x.WithEach(y => y with { Visible = !l.Visible }) : x with { Layers = x.Layers.SetItem(i, x.Layers[i] with { Visible = !l.Visible }) }));
         (eye.Width, eye.Height, eye.Background, eye.VerticalAlignment, eye.Margin) = (28, 28, Brushes.Transparent, VerticalAlignment.Center, default);
         Border Picture(Bitmap b, bool edge) => new() { BorderBrush = edge ? Ui.Accent : Ui.Edge, BorderThickness = new Thickness(edge ? 2 : 1), Child = new Avalonia.Controls.Image { Source = b, Width = 40, Height = 30 } };
-        var row = Ui.Row(eye, Picture(Small((object?)l.Pixels ?? l.Mark!, () => l.ToPixels(d.Width, d.Height)), chosen && !_view.OnMask && l.Mask != null));
+        var row = Ui.Row(tick, eye, Picture(Small((object?)l.Pixels ?? l.Mark!, () => l.ToPixels(d.Width, d.Height)), chosen && !_view.OnMask && l.Mask != null));
         row.Spacing = 6;
         if (l.Mask != null)
         {
@@ -518,8 +555,8 @@ public sealed partial class ImagePart
             };
             row.Children.Add(mask);
         }
-        row.Children.Add(new TextBlock { Text = l.Name, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = l.Mask != null ? 86 : 132, VerticalAlignment = VerticalAlignment.Center, Opacity = l.Visible ? 1 : 0.5 });
-        var all = new Border { Background = chosen ? Ui.Chosen : Brushes.Transparent, CornerRadius = new CornerRadius(5), Padding = new Thickness(4, 3), Child = row };
+        row.Children.Add(new TextBlock { Text = l.Name, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = l.Mask != null ? 64 : 106, VerticalAlignment = VerticalAlignment.Center, Opacity = l.Visible ? 1 : 0.5 });
+        var all = new Border { Background = chosen ? Ui.Chosen : ticked && Ui.Chosen is ISolidColorBrush { Color: var c } ? new SolidColorBrush(c, 0.45) : Brushes.Transparent, CornerRadius = new CornerRadius(5), Padding = new Thickness(4, 3), Child = row };
         AutomationProperties.SetName(all, "Layer " + l.Name);
         all.PointerPressed += (_, e) =>
         {
@@ -529,10 +566,20 @@ public sealed partial class ImagePart
                 Ui.AskName(all, l.Name, name => Do("Rename the layer", x => x.With(x.Layer with { Name = name })));
                 return;
             }
-            if (i == Image?.Active) SetOnMask(false);
+            _pressed = -1;
+            if (Image is not { } now) return;
+            if (e.KeyModifiers.HasFlag(KeyModifiers.Shift)) ChooseLayers(now.Choose(Enumerable.Range(Math.Min(i, now.Active), Math.Abs(i - now.Active) + 1), now.Active));
+            else if (e.KeyModifiers.HasFlag(KeyModifiers.Control)) ChooseLayers(now.Tick(i));
+            else if (now.Many && now.Chosen.Contains(i)) _pressed = i;
+            else if (i == now.Active) SetOnMask(false);
             else Choose(i);
             // The shortcuts are for the image from now on.
             _view.Focus();
+        };
+        all.PointerReleased += (_, _) =>
+        {
+            if (_pressed == i) Choose(i);
+            _pressed = -1;
         };
         return all;
     }
@@ -543,7 +590,7 @@ public sealed partial class ImagePart
         {
             if (Image is not { } now) return;
             _keepOptions = true;
-            try { Push(now.With(change(now.Layer)), what, true); }
+            try { Push(now.WithEach(change), what, true); }
             finally { _keepOptions = false; }
         }
         var mode = Ui.Choice(Modes, d.Layer.Blend, v => Set("Change how layers mix", l => l with { Blend = v }));
