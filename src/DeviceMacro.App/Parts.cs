@@ -94,16 +94,15 @@ sealed class ProfileChooser : StackPanel
 {
     readonly AppModel _model;
     readonly ComboBox _profiles = new() { MinWidth = 180 };
-    readonly Button? _delete;
     bool _loading;
 
     readonly Func<string?> _part;
+    bool Several => _part() == null && _model.CommonProfile == null;
     Profile Shown => _part() is { } p ? _model.ProfileOf(p) : _model.CommonProfile ?? _model.Profile;
 
     /// <param name="part">Whose profile shows and changes. Null is everything.</param>
-    /// <param name="small">Leaves out what changes the profile itself.</param>
-    /// <param name="menu">Everything but the list is in a menu behind one button.</param>
-    public ProfileChooser(AppModel model, Func<string?> part, bool small = false, bool menu = false)
+    /// <param name="everywhere">The one on the home page, which changes them all.</param>
+    public ProfileChooser(AppModel model, Func<string?> part, bool everywhere = false)
     {
         (_model, _part) = (model, part);
         (Orientation, Spacing) = (Orientation.Horizontal, 8);
@@ -123,45 +122,31 @@ sealed class ProfileChooser : StackPanel
         void Copy() => model.AddProfile(Shown, part());
         ToolTip.SetTip(_profiles, part() switch
         {
-            null when small => "Changes the profile on all devices, in SoundMacro and in VoiceMacro at once",
+            _ when everywhere => "Changes the profile on all devices, in SoundMacro and in VoiceMacro at once",
             DeviceIds.Sound => "Changes the profile in SoundMacro only. The home page changes it everywhere.",
             DeviceIds.Voice => "Changes the profile in VoiceMacro only. The home page changes it everywhere.",
             _ => "Changes the profile of this device only. The home page changes it everywhere."
         });
         _profiles.SelectionChanged += (_, _) => { if (!_loading && _profiles.SelectedIndex >= 0) model.Select(_profiles.SelectedIndex, part()); };
         Avalonia.Automation.AutomationProperties.SetName(_profiles, "Profile");
-        if (menu)
+        _profiles.SelectionBoxItemTemplate = new FuncDataTemplate<string>((name, _) => new TextBlock
         {
-            _profiles.SelectionBoxItemTemplate = new FuncDataTemplate<string>((name, _) => new TextBlock
-            {
-                MaxWidth = 220, TextTrimming = TextTrimming.CharacterEllipsis,
-                Inlines = [new Run("Profile: ") { Foreground = Ui.Muted }, new Run(name) { FontWeight = FontWeight.SemiBold }]
-            });
-            Button more = null!;
-            more = Ui.More("More about the profile", () =>
+            MaxWidth = 220, TextTrimming = TextTrimming.CharacterEllipsis,
+            Inlines = [new Run("Profile: ") { Foreground = Ui.Muted }, new Run(name) { FontWeight = FontWeight.SemiBold }]
+        });
+        Button more = null!;
+        more = Ui.More("More about the profile", () =>
+        {
+            // With several in use there is no one profile to copy, rename or delete.
+            bool one = !Several;
+            return
             [
-                ("New", New, true, "Makes an empty profile and takes it into use on this device"), ("Copy", Copy, true, "Makes a new profile that is like this one"),
-                ("Rename", () => Rename(more), true, null), ("Delete", () => Delete(more), model.Config.Profiles.Count > 1, null),
+                ("New", New, true, $"Makes an empty profile and takes it into use {(everywhere ? "everywhere" : "here")}"), ("Copy", Copy, one, "Makes a new profile that is like this one"),
+                ("Rename", () => Rename(more), one, null), ("Delete", () => Delete(more), one && model.Config.Profiles.Count > 1, null),
                 null, ("Automatic", () => Auto(more), true, autoTip)
-            ]);
-            Children.AddRange([_profiles, more]);
-        }
-        else
-        {
-            Children.AddRange([new TextBlock { Text = "Profile" }, _profiles, Ui.Button("New", New)]);
-            if (!small)
-            {
-                var rename = new Button { Content = "Rename" };
-                rename.Click += (_, _) => Rename(rename);
-                _delete = new Button { Content = "Delete" };
-                _delete.Click += (_, _) => Delete(_delete);
-                Children.AddRange([Ui.Button("Copy", Copy), rename, _delete]);
-            }
-            var auto = new Button { Content = "Automatic" };
-            auto.Click += (_, _) => Auto(auto);
-            ToolTip.SetTip(auto, autoTip);
-            Children.Add(auto);
-        }
+            ];
+        });
+        Children.AddRange([_profiles, more]);
         foreach (var c in Children) c.VerticalAlignment = VerticalAlignment.Center;
     }
 
@@ -170,10 +155,8 @@ sealed class ProfileChooser : StackPanel
         _loading = true;
         _profiles.ItemsSource = _model.Config.Profiles.Select(p => p.Name).ToArray();
         // Without a choice, so that picking any profile gives it to all.
-        bool several = _part() == null && _model.CommonProfile == null;
-        _profiles.PlaceholderText = "Several profiles";
-        _profiles.SelectedIndex = several ? -1 : _model.Config.Profiles.IndexOf(Shown);
-        _delete?.IsEnabled = _model.Config.Profiles.Count > 1;
+        _profiles.PlaceholderText = "Profile: several";
+        _profiles.SelectedIndex = Several ? -1 : _model.Config.Profiles.IndexOf(Shown);
         _loading = false;
     }
 }
@@ -338,7 +321,7 @@ public sealed class DevicesPart : AppPart
             Background = Ui.Panel, BorderBrush = Ui.Line, BorderThickness = new(1), CornerRadius = new(9), Padding = new(3), Margin = new(12, 0, 0, 0), HorizontalAlignment = HorizontalAlignment.Left,
             Child = new DockPanel { Children = { settings, _sections } }
         };
-        _profiles = new ProfileChooser(model, () => _page?.Session.Device, menu: true) { VerticalAlignment = VerticalAlignment.Top, Margin = new(0, 3, 0, 0) };
+        _profiles = new ProfileChooser(model, () => _page?.Session.Device) { VerticalAlignment = VerticalAlignment.Top, Margin = new(0, 3, 0, 0) };
         _battery = new() { Padding = new(10, 5), Background = Brushes.Transparent, IsVisible = false };
         ToolTip.SetTip(_battery, "How long the battery lasts, and its charge during the last days");
         _battery.Click += (_, _) => { if (_page is { } p) BatteryChart.Open(_battery, model, p.Session.Device, p.Title); };

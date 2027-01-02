@@ -79,7 +79,7 @@ public sealed class HomePage : Page
         name.Spacing = 14;
         var corner = Ui.Row(Ui.Button("What's new", news.Toggle, "What the last updates brought"), check, Ui.Button("Customize", () => Customize(!_editing), "Move, hide and resize the cards of this page"),
             Ui.Button("Settings", OpenSettings, "Audio, shortcuts, the connections to OBS and Discord, the game controller, the battery warning, the theme, backups and the log"));
-        _profiles = new ProfileChooser(model, () => null, small: true);
+        _profiles = new ProfileChooser(model, () => null, everywhere: true);
         var top = new StackPanel { Spacing = 12, Margin = new(0, 0, 0, 14), Children = { new EndsPanel { Children = { name, corner, text } }, _profiles } };
 
         StatisticsCards statistics = new(model);
