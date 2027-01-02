@@ -26,6 +26,11 @@ public class ImageIdeaTests
         Jobs();
     }
     static T One<T>(Visual w, string name) where T : Control => w.GetVisualDescendants().OfType<T>().First(c => c.IsEffectivelyVisible && AutomationProperties.GetName(c) == name);
+    /// <summary>For looking at, when a folder for pictures is given.</summary>
+    static void Save(SKBitmap b, string name)
+    {
+        if (Environment.GetEnvironmentVariable("SHOTS") is { Length: > 0 } folder) File.WriteAllBytes(Path.Combine(folder, name + ".png"), ImageFiles.Encode(b, ".png"));
+    }
     static (AppModel, MainWindow, ImagePart) OpenScene()
     {
         var (model, w, part) = Open();
@@ -242,7 +247,7 @@ public class ImageIdeaTests
         using var shown = back.Render();
         // The glow has its own color beside the letters.
         Assert.True(shown.GetPixel(16, 95) is { Green: > 100, Red: < 60 });
-        File.WriteAllBytes("/tmp/shots/effects-2.png", ImageFiles.Encode(shown, ".png"));
+        Save(shown, "effects-2");
     }
 
     [AvaloniaFact]
@@ -360,7 +365,7 @@ public class ImageIdeaTests
             for (int y = bars; y < p.Height - bars; y += 7)
                 for (int x = 0; x < 360; x += 3)
                     if (p[x, y] is var c && page.All.GetPixel(x, y) is var real && (c.R, c.G, c.B) != (real.Red, real.Green, real.Blue)) Assert.Fail($"{x}, {y}: {c} is not {real}");
-            File.WriteAllBytes($"/tmp/shots/long-{bars}-{alike}.png", ImageFiles.Encode(ImageDoc.Of(ImagePart.FromScreen(p)).Render(), ".png"));
+            Save(ImagePart.FromScreen(p), $"long-{bars}-{alike}");
         }
         finally { ScrollCapture.Settle = was; }
     }
