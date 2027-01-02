@@ -29,8 +29,17 @@ public sealed partial class ImagePart
                 var buttons = Ui.Row(Ui.Button("Copy", async () =>
                 {
                     if (TopLevel.GetTopLevel(this)?.Clipboard is not { } board) return;
-                    await board.SetTextAsync(c.Text);
-                    Tell("Copied what the code says.");
+                    try
+                    {
+                        await board.SetTextAsync(c.Text);
+                        Tell("Copied what the code says.");
+                    }
+                    // Another program can hold the clipboard.
+                    catch (Exception e)
+                    {
+                        Log.Write($"ImageMacro could not copy a code: {e}");
+                        Tell($"It could not be copied: {e.Message} Try again.", true);
+                    }
                 }));
                 // Only web pages, because a code can have anything in it, and the address is seen above first.
                 if (Uri.TryCreate(c.Text.Trim(), UriKind.Absolute, out var link) && link.Scheme is "http" or "https")

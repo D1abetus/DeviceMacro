@@ -168,11 +168,11 @@ public sealed record ImageDoc(int Width, int Height, ImmutableList<ImageLayer> L
         var b = Pixel.New(Width, Height);
         using (var canvas = new SKCanvas(b))
         {
-            // The lower one keeps its opacity and mode, but its mask is drawn into it.
-            (low with { Opacity = 100, Blend = SKBlendMode.SrcOver }).Draw(canvas);
+            // The lower one keeps its mode, but its mask and opacity are drawn into it, or the upper one would fade too.
+            (low with { Blend = SKBlendMode.SrcOver }).Draw(canvas);
             top.Draw(canvas);
         }
-        return this with { Layers = Layers.RemoveAt(Active).SetItem(Active - 1, low with { Pixels = b, Mark = null, Mask = null }), Active = Active - 1, Ticked = [] };
+        return this with { Layers = Layers.RemoveAt(Active).SetItem(Active - 1, low with { Pixels = b, Mark = null, Mask = null, Opacity = 100 }), Active = Active - 1, Ticked = [] };
     }
 
     /// <summary>The chosen layers alone.</summary>

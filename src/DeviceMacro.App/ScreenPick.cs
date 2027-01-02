@@ -61,7 +61,14 @@ static class ScreenPick
         if (model.Desktop is not { } desk || TopLevel.GetTopLevel(from) is not { Screens: { } screens }) return null;
         // Taken before the dark cover is on top of it.
         var all = desk.Screens();
-        var picture = desk.Look(all);
+        Picture picture;
+        try { picture = desk.Look(all); }
+        // Windows does not let the screen be read while it is locked, for example.
+        catch (Exception e) when (e is ExternalException or InvalidOperationException)
+        {
+            Log.Write($"The screen could not be read: {e.Message}");
+            return null;
+        }
         if (await AreaCover.Drag(screens, desk) is not { } area) return null;
         area = area.Within(all);
         return area.IsEmpty ? null : (area, picture.Cut(area with { X = area.X - all.X, Y = area.Y - all.Y }));
@@ -109,7 +116,10 @@ sealed class ColorProbe : Window
         if (_model.Desktop is not { } desk || desk.MousePosition() is not var (x, y)) return;
         var spot = new Area(x, y, 1, 1).Within(desk.Screens());
         if (spot.IsEmpty) return;
-        var c = desk.Look(spot)[0, 0];
+        Rgb c;
+        try { c = desk.Look(spot)[0, 0]; }
+        // Windows does not let the screen be read while it is locked or asks for the administrator's permission.
+        catch (Exception e) when (e is ExternalException or InvalidOperationException) { return; }
         _now = (x, y, c);
         _place.Text = $"X: {x}    Y: {y}";
         _code.Text = c.ToHex();

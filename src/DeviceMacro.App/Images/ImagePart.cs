@@ -641,13 +641,24 @@ public sealed partial class ImagePart : AppPart
         return part;
     }
 
-    async Task Put(SKBitmap part)
+    /// <summary>False when it could not be copied. Another program can hold the clipboard.</summary>
+    async Task<bool> Put(SKBitmap part)
     {
-        if (TopLevel.GetTopLevel(this)?.Clipboard is not { } board) return;
+        if (TopLevel.GetTopLevel(this)?.Clipboard is not { } board) return false;
+        try { await PutImage(board, new(new MemoryStream(ImageFiles.Encode(part, ".png")))); }
+        catch (Exception e)
+        {
+            Log.Write($"ImageMacro could not copy: {e}");
+            Tell($"It could not be copied: {e.Message} Try again.", true);
+            return false;
+        }
         _copied = part;
-        await board.SetBitmapAsync(new Bitmap(new MemoryStream(ImageFiles.Encode(part, ".png"))));
         Tell($"Copied {part.Width} x {part.Height} pixels.");
+        return true;
     }
+
+    /// <summary>Puts an image on the clipboard. Tests change it.</summary>
+    internal Func<IClipboard, Bitmap, Task> PutImage { get; set; } = (board, image) => board.SetBitmapAsync(image);
 
     async Task Copy(bool cut)
     {
@@ -657,8 +668,8 @@ public sealed partial class ImagePart : AppPart
             Tell(d.Many ? "There is nothing to copy on these layers." : "There is nothing to copy on this layer.", true);
             return;
         }
-        if (cut) Delete();
-        await Put(part);
+        // Nothing is taken away before it is safe on the clipboard.
+        if (await Put(part) && cut && Image == d) Delete();
     }
 
     async Task CopyAll()
@@ -695,15 +706,27 @@ public sealed partial class ImagePart : AppPart
     {
         if (_busy || _inPanel || _view.Busy || TopLevel.GetTopLevel(this)?.Clipboard is not { } board) return;
         SKBitmap? image = null;
-        if (_copied != null && await HasOwn(board)) image = _copied;
-        else if (await board.TryGetBitmapAsync() is { } b)
+        List<string> files = [];
+        try
         {
-            var file = new MemoryStream();
-            b.Save(file);
-            file.Position = 0;
-            image = ImageFiles.Read(file, "What was copied");
+            if (_copied != null && await HasOwn(board)) image = _copied;
+            else if (await board.TryGetBitmapAsync() is { } b)
+            {
+                var file = new MemoryStream();
+                using (b) b.Save(file);
+                file.Position = 0;
+                image = ImageFiles.Read(file, "What was copied");
+            }
+            else files = [.. (await board.TryGetFilesAsync() ?? []).Select(f => f.TryGetLocalPath()).OfType<string>().Where(ImageFiles.CanRead)];
         }
-        else if ((await board.TryGetFilesAsync() ?? []).Select(f => f.TryGetLocalPath()).OfType<string>().Where(ImageFiles.CanRead).ToList() is { Count: > 0 } files)
+        // Another program can hold the clipboard, or the image can be too big.
+        catch (Exception e)
+        {
+            Log.Write($"ImageMacro could not paste: {e}");
+            Tell($"It could not be pasted: {e.Message}", true);
+            return;
+        }
+        if (files.Count > 0)
         {
             await Add(files, "Paste");
             return;

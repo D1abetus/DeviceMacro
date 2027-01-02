@@ -72,6 +72,8 @@ public sealed class StepDialog : Dialog
     {
         _onCapture.Clear();
         _shortcut = null;
+        // The same text goes to the new settings, and the old ones still hold it.
+        (_result.Parent as Panel)?.Children.Remove(_result);
         var body = Ui.Column(Step.IsCondition ? [TrueOrFalse(Step, Step.Kind switch
         {
             StepKind.IfPing => "IF True plays the steps inside when the server answers, IF False when it does not. Put ELSE between them to have steps for both.",
