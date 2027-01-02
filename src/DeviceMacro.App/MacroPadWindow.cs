@@ -174,6 +174,15 @@ public sealed class PadWindow : Window
         TransparencyLevelHint = [WindowTransparencyLevel.Transparent];
         const uint noActivate = 0x08000000, toolWindow = 0x80;
         if (OperatingSystem.IsWindows()) Win32Properties.AddWindowStylesCallback(this, (style, extended) => (style, extended | noActivate | toolWindow));
+        // Windows asks before a click whether the window wants to be active. It would throw the click away if the answer was yes and the window then stayed as it was.
+        if (OperatingSystem.IsWindows()) Win32Properties.AddWndProcHookCallback(this, (nint _, uint message, nint _, nint _, ref bool handled) =>
+        {
+            const uint mouseActivate = 0x21;
+            const int noActivating = 3;
+            if (message != mouseActivate) return 0;
+            handled = true;
+            return noActivating;
+        });
         Content = _sheet = new Sheet(this);
         // Otherwise a macro that looks for an image or a color would find the pad instead of what is under it.
         nint window = 0;
@@ -392,7 +401,7 @@ public sealed class PadWindow : Window
         try
         {
             await Click(DeviceMacro.Core.MouseButton.Left);
-            Must((pressed, released) == (1, 1), $"a click pressed it {pressed} times and let go {released} times");
+            Must((pressed, released) == (1, 1), $"a click pressed it {pressed} times and let go {released} times, with the style {Windows.StyleOf(w.TryGetPlatformHandle()?.Handle ?? 0):x}");
             await Click(DeviceMacro.Core.MouseButton.Right);
             Must(asked == 1, "the right button did not ask for the settings");
             send.MoveMouse(spot.X, spot.Y);

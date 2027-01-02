@@ -294,6 +294,8 @@ public static unsafe partial class Windows
         }
     }
 
+    internal static long StyleOf(nint w) => GetWindowLong(w, ExtendedStyle);
+
     internal static bool IsOnTop(nint w) => (GetWindowLong(w, ExtendedStyle) & TopMost) != 0;
 
     static bool KeepOnTop(nint w, DeviceMacro.Core.Turn turn)
