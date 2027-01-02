@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -27,7 +28,8 @@ public sealed class StreamDeckPage : DevicePage
     readonly DeckSession _session;
     readonly WrapPanel _pages = new() { ItemSpacing = 6, LineSpacing = 6 };
     readonly ContentControl _key = new();
-    readonly Button _deletePage, _addPage;
+    readonly KeyTools _tools;
+    readonly Button _deletePage, _addPage, _style;
     readonly SetList _list;
 
     /// <summary>The color that most of the colored keys on this page have.</summary>
@@ -97,16 +99,24 @@ public sealed class StreamDeckPage : DevicePage
             _model.Config.SetBrightness(session.Device, (int)e.NewValue);
             _model.Touch();
         };
+        _style = Ui.Button("Style", () => StyleChooser.Show(_style!, _model.DeckPainter, Page, Profile.DeckPages.Count > 1, (style, color, all) =>
+        {
+            foreach (var p in all ? Profile.DeckPages : [Page]) p.UseStyle(style, color);
+            _model.Touch();
+        }), "Gives every key on the page the same look");
         _brightnessField = Ui.Row(new TextBlock { Text = "Brightness", Foreground = Ui.Muted }, _brightness);
         ToolTip.SetTip(_stealth, "Turns all displays and lights of the Stream Deck off. The keys keep working.");
         _stealth.Click += (_, _) => _session.ToggleStealth();
-        var tools = Ui.Row(_addPage, rename, delete, new Border { Width = 12 }, _stealth, _brightnessField);
+        var tools = Ui.Row(_addPage, rename, delete, _style, new Border { Width = 12 }, _stealth, _brightnessField);
         tools.VerticalAlignment = VerticalAlignment.Top;
         DockPanel.SetDock(tools, Dock.Right);
         var top = new DockPanel { Children = { tools, _pages } };
 
-        var side = Ui.Card(new ScrollViewer { Content = _key });
-        side.Width = 380;
+        _tools = new(Copy, Cut, Paste, Clear, Undo, SelectAll) { Margin = new(0, 0, 0, 12) };
+        DockPanel.SetDock(_tools, Dock.Top);
+        _key.Margin = new(0, 0, 14, 0);
+        var side = Ui.Card(new DockPanel { Children = { _tools, new ScrollViewer { Content = _key } } });
+        side.Width = 390;
         _list = new(model, life, "this page", "key", id => DeckPlace.Parse(id) is { } p && p.Page == session.Page && View.Has(p.Key) ? new(p.Name, null, p.Cell is var (x, y) ? y * 100 + x : 10_000) : null,
             id => { if (DeckPlace.Parse(id) is { } p) View.Select(p.Key); });
         _ = new HoverCard(model, life, View, id => DeckPlace.Parse(id)?.Name ?? id, () => !Buttons.IsOpen && !Buttons.MenuShows && !_menu!.Shows);
@@ -196,7 +206,7 @@ public sealed class StreamDeckPage : DevicePage
         }
         _deletePage.IsEnabled = Profile.DeckPages.Count > 1;
         _addPage.IsEnabled = Profile.DeckPages.Count < Profile.MaxDeckPages;
-        _stealth.IsVisible = _brightnessField.IsVisible = View.Model.HasImages;
+        _style.IsVisible = _stealth.IsVisible = _brightnessField.IsVisible = View.Model.HasImages;
         _loading = true;
         _brightness.Value = _model.Config.BrightnessOf(_session.Device);
         _stealth.IsChecked = _session.Stealth;
@@ -219,7 +229,7 @@ public sealed class StreamDeckPage : DevicePage
     void SetLooks(IEnumerable<DeckPlace> places, Func<DeckLook, DeckLook> change, bool typing = false)
     {
         _merge = typing;
-        foreach (var p in places) Profile.SetDeckLook(p, change(Profile.DeckLookOf(p) ?? new DeckLook()));
+        foreach (var p in places) Profile.SetDeckLook(p, change(Profile.DeckLookNow(p)));
         _model.Touch();
         _merge = false;
     }
@@ -228,13 +238,14 @@ public sealed class StreamDeckPage : DevicePage
     {
         if (Buttons.IsOpen) return;
         var place = Place;
-        DeckLook Now() => Profile.DeckLookOf(place) ?? new DeckLook();
+        DeckLook Now() => Profile.DeckLookNow(place);
         var look = Now();
         var places = Chosen;
+        _tools.Show(places.Any(p => View.IsUsed(p.Key)), _copied.Count > 0, _undo.Count > 0);
         var all = Ui.Column(Ui.Heading(places.Count > 1 ? $"{places.Count} keys" : place.Name));
         // Dials have no color.
         var colored = places.Where(p => View.CanShow(p.Key) || p.Key[0] == 'n').ToList();
-        var looks = colored.Select(p => Profile.DeckLookOf(p) ?? new DeckLook()).ToList();
+        var looks = colored.Select(p => Profile.DeckLookNow(p)).ToList();
 
         if (places.Count == 1 && View.CanShow(place.Key))
         {
@@ -255,28 +266,26 @@ public sealed class StreamDeckPage : DevicePage
                 b.Click += (_, _) => SetLooks(colored, l => l with { Color = s.Hex });
                 return (Control)b;
             })]);
+            var other = Ui.PickColor(looks[0].Color, v => { if (Chosen.SequenceEqual(places)) SetLooks(colored, l => l with { Color = v }, typing: true); });
+            ToolTip.SetTip(other, "Any other color");
+            swatches.Children.Add(other);
             all.Children.Add(Ui.Field("Color", swatches));
-            all.Children.Add(Ui.Field("Other color", Ui.PickColor(looks[0].Color, v => { if (Chosen.SequenceEqual(places)) SetLooks(colored, l => l with { Color = v }, typing: true); })));
         }
         if (places.Count == 1 && View.CanShow(place.Key))
         {
+            all.Children.Add(IconField(place, look, Now));
             var remove = Ui.Button("Remove", () => SetLook(place, Now() with { Image = null }));
-            remove.IsEnabled = look.Image != null;
+            remove.IsVisible = look.Image != null;
             all.Children.Add(Ui.Field("Picture", Ui.Row(Ui.Button("Choose a picture", () => _ = ChoosePicture(place), "Or drop a picture or a GIF on the key"), remove)));
+            if (ActionOf(place) is { } follows && _model.Config.StateOf(follows) is { } state) all.Children.Add(StateField(place, look, Now, state));
         }
-
-        var paste = Ui.Button("Paste", Paste, "Ctrl+V");
-        paste.IsEnabled = _copied.Count > 0;
-        var undo = Ui.Button("Undo", Undo, "Ctrl+Z");
-        undo.IsEnabled = _undo.Count > 0;
-        all.Children.Add(Ui.Wrap(Ui.Button("Copy", Copy, "Ctrl+C"), Ui.Button("Cut", Cut, "Ctrl+X"), paste, Ui.Button("Clear", Clear, "Delete"), undo, Ui.Button("Select all", SelectAll, "Ctrl+A")));
 
         if (places.Count > 1)
         {
             var uses = places.Select(p => MacroText.Describe(_model.Config, _session.Device, p.Id, p.Default)).Distinct().ToList();
             all.Children.Add(Ui.Field("When used", new TextBlock { Text = uses.Count == 1 ? uses[0] : "Different on each", TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold }));
             all.Children.Add(Ui.Button("Macro", () => Buttons.OpenMacros([.. places.Select(p => p.Id)], $"{places.Count} keys"), "Opens the macro folder, where one macro is chosen or made for all chosen keys"));
-            all.Children.Add(Ui.Hint("A color changes on all chosen keys, and their macros, pictures and texts stay. Macro gives them all the same macro. Copy, Cut and Clear are for all chosen keys, also with the right mouse button, and Undo brings them back. Click one key to choose only it."));
+            all.Children.Add(Ui.Hint("A color changes on all chosen keys, and their macros, pictures and texts stay. Macro gives them all the same macro. The buttons at the top are for all chosen keys, also with the right mouse button. Click one key to choose only it."));
             _key.Content = all;
             return;
         }
@@ -285,6 +294,7 @@ public sealed class StreamDeckPage : DevicePage
         {
             Text = MacroText.Describe(_model.Config, _session.Device, place.Id, place.Default), TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold
         }));
+        if (ActionOf(place) is { Kind: ActionKind.ClaudeUse or ActionKind.ClaudeAnswer } asks) all.Children.Add(ClaudeField(asks));
         if (ActionOf(place) is { Tool: { } id } tool)
         {
             void Take(int seconds)
@@ -319,20 +329,98 @@ public sealed class StreamDeckPage : DevicePage
         _key.Content = all;
     }
 
-    async Task ChoosePicture(DeckPlace place)
+    /// <summary>The icon of a key: the ones that fit what it does, the whole library, and its color and size.</summary>
+    Control IconField(DeckPlace place, DeckLook look, Func<DeckLook> now)
+    {
+        void Put(string? icon) => SetLook(place, now() with { Icon = icon, Image = icon == null ? now().Image : null });
+        // The ones on the key do not need to be offered again.
+        var ideas = look.Icon != null || look.Image != null ? [] : IconIdeas.For(_model.Config, ActionOf(place));
+        var row = Ui.Wrap([.. ideas.Take(5).Select(i => (Control)IconPicture.Choice(i, () => Put(i.Name), 22))]);
+        if (DeckIcons.Find(look.Icon) is { } chosen) row.Children.Add(new IconPicture(chosen, 30) { Margin = new(0, 0, 6, 0) });
+        Button pick = null!;
+        pick = Ui.Button(look.Icon == null ? "All icons" : "Change", async () =>
+        {
+            var w = new IconWindow(now().Icon);
+            if (await w.Open(pick) && place == Place) Put(w.Chosen);
+        }, $"{DeckIcons.All.Count} ready icons with search");
+        row.Children.Add(pick);
+        if (look.Icon != null) row.Children.Add(Ui.Button("Remove", () => Put(null)));
+        var all = Ui.Column(Ui.Field(ideas.Count > 0 ? "Icon, these fit what the key does" : "Icon", row));
+        if (look.Icon == null) return all;
+        var usual = Ui.Button("Usual", () => SetLook(place, now() with { IconColor = null }), "A color that is seen well on the key");
+        usual.IsVisible = look.IconColor != null;
+        var size = new Slider { Minimum = DeckLook.LeastIconSize, Maximum = DeckLook.MostIconSize, Value = look.IconSize, Width = 130 };
+        AutomationProperties.SetName(size, "Size of the icon");
+        size.ValueChanged += (_, e) => { if (place == Place) SetLook(place, now() with { IconSize = (int)e.NewValue }, typing: true); };
+        var more = Ui.Row(Ui.Field("Icon's color", Ui.Row(Ui.PickColor(look.IconColor ?? "#FFFFFF", v => { if (place == Place) SetLook(place, now() with { IconColor = v }, typing: true); }), usual)), Ui.Field("Size", size));
+        more.Spacing = 16;
+        all.Children.Add(more);
+        return all;
+    }
+
+    /// <summary>Connects Claude Code to this app, after telling what is changed.</summary>
+    Control ClaudeField(ButtonAction a)
+    {
+        var setup = _model.ClaudeSetup;
+        bool on = setup.IsConnected;
+        void Try(Action act)
+        {
+            try { act(); }
+            catch (Exception e) when (e is InvalidOperationException or IOException or UnauthorizedAccessException) { _model.Say(e.Message); }
+            ShowKey();
+        }
+        Button button = null!;
+        button = on
+            ? Ui.Button("Disconnect", () => Ui.Confirm(button, "Takes out of the settings of Claude Code what DeviceMacro added there. Everything else in them stays.", "Disconnect", () => Try(setup.Disconnect)))
+            : Ui.Button("Connect Claude Code", () => Ui.Confirm(button, $"Adds two lines to your own settings of Claude Code ({ClaudeSettings.UsualFile}): one tells DeviceMacro when Claude Code asks for a permission, and the other how much is used. "
+                + "The file is copied first, and Disconnect takes the lines out again. They work only on this computer, and DeviceMacro sends nothing to the internet.", "Connect", () => Try(() =>
+            {
+                _model.Say(setup.Connect() ? "Claude Code is connected. Start it again, or open a new session, so that it reads its settings."
+                    : "Claude Code is connected for permissions. Its use can't be shown, because you have a status line of your own in its settings.");
+            })));
+        var state = new TextBlock { Text = on ? "Connected" : "Not connected", Foreground = on ? Ui.Good : Ui.Muted, VerticalAlignment = VerticalAlignment.Center };
+        string about = a.Kind == ActionKind.ClaudeAnswer
+            ? "The key lights up when Claude Code asks for a permission, and a press answers it. While no key for answers is on any Stream Deck that is connected, or nobody presses in time, Claude Code asks in its own window as usual."
+            : "Shows how much of the limit is used, and lights up when it is nearly full. Claude Code tells the number while you use it, and only on a plan that has limits.";
+        return Ui.Frame("Claude Code", Ui.Panel, Ui.Row(button, state), Ui.Hint(about));
+    }
+
+    /// <summary>The look while something in OBS or Discord is on.</summary>
+    Control StateField(DeckPlace place, DeckLook look, Func<DeckLook> now, DeckWatch state)
+    {
+        var follow = new CheckBox { Content = "Change the look by the state", IsChecked = !look.Still };
+        ToolTip.SetTip(follow, $"{(state.Obs != null ? "OBS" : "Discord")} tells the state while it is open and connected. Nothing of it goes to the internet.");
+        follow.IsCheckedChanged += (_, _) => SetLook(place, now() with { Still = follow.IsChecked != true });
+        if (look.Still) return follow;
+        Button pick = null!;
+        pick = Ui.Button(look.OnIcon == null ? "Choose an icon" : "Change", async () =>
+        {
+            var w = new IconWindow(now().OnIcon);
+            if (await w.Open(pick) && place == Place) SetLook(place, now() with { OnIcon = w.Chosen, OnImage = null });
+        });
+        var icon = Ui.Row(pick);
+        if (DeckIcons.Find(look.OnIcon) is { } own) icon.Children.Insert(0, new IconPicture(own, 26));
+        icon.Children.Add(Ui.Button(look.OnImage == null ? "Picture" : "Other picture", () => _ = ChoosePicture(place, whenOn: true)));
+        if (look.OnIcon != null || look.OnImage != null) icon.Children.Add(Ui.Button("Remove", () => SetLook(place, now() with { OnIcon = null, OnImage = null })));
+        var color = Ui.PickColor(look.OnColor, v => { if (place == Place) SetLook(place, now() with { OnColor = v }, typing: true); });
+        return Ui.Frame($"When {state.LitWhen}", Ui.Panel, follow, Ui.Field("Color", color), Ui.Field("Icon or picture", icon),
+            Ui.Hint(look.OnIcon == null && look.OnImage == null ? "Without one of its own, the key's icon is crossed over when it can be." : "It takes the place of the key's own icon or picture."));
+    }
+
+    async Task ChoosePicture(DeckPlace place, bool whenOn = false)
     {
         if (TopLevel.GetTopLevel(this) is not { } top) return;
         var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "Choose a picture", FileTypeFilter = [new("Pictures") { Patterns = DeckPainter.Types }] });
-        if (files.Count > 0 && files[0].TryGetLocalPath() is { } path) SetPicture(place, path);
+        if (files.Count > 0 && files[0].TryGetLocalPath() is { } path) SetPicture(place, path, whenOn);
     }
 
-    public void SetPicture(DeckPlace place, string file)
+    public void SetPicture(DeckPlace place, string file, bool whenOn = false)
     {
         string? name = null;
         try { name = DeckPainter.Keep(file); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write($"Picture not kept: {e.Message}"); }
         if (name == null) _model.Say($"The picture {Path.GetFileName(file)} can't be read.");
-        else SetLook(place, (Profile.DeckLookOf(place) ?? new DeckLook()) with { Image = name });
+        else SetLook(place, whenOn ? Profile.DeckLookNow(place) with { OnImage = name, OnIcon = null } : Profile.DeckLookNow(place) with { Image = name });
     }
 
     void Copy()

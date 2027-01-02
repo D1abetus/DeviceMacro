@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace DeviceMacro.Core;
 
@@ -246,6 +247,20 @@ public sealed class DeckPage
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public Dictionary<string, DeckLook> Keys { get; set; } = [];
+    /// <summary>The look that keys on this page get at first, chosen with "Style". Null for the color is the usual one.</summary>
+    public DeckStyle Style { get; set; }
+    public string? StyleColor { get; set; }
+
+    /// <summary>How a key looks for which nothing else has been chosen.</summary>
+    [JsonIgnore] public DeckLook FirstLook => new() { Style = Style, Color = StyleColor ?? DeckLook.FirstColor };
+
+    /// <summary>Gives all keys of the page the same style.</summary>
+    /// <param name="color">Null lets each key keep its own.</param>
+    public void UseStyle(DeckStyle style, string? color)
+    {
+        (Style, StyleColor) = (style, color ?? StyleColor);
+        foreach (var (key, look) in Keys.ToList()) Keys[key] = look with { Style = style, Color = color ?? look.Color, IconColor = color == null ? look.IconColor : null };
+    }
 }
 
 /// <summary>Everything that is drawn on a key.</summary>
@@ -323,7 +338,7 @@ public sealed partial class Config
             foreach (var (id, a) in actions)
             {
                 if (DeckPlace.Parse(id) is not { } place || place.Page != p.Id || a.Kind == ActionKind.Disabled) continue;
-                var face = faces.GetValueOrDefault(place.Key) ?? new("", DeckLook.FirstColor);
+                var face = faces.GetValueOrDefault(place.Key) ?? DeckFace.Of(p.FirstLook);
                 if (a is { Kind: ActionKind.Page, Page: DeckPage.Indicator })
                 {
                     // The number comes first, because the end of a long text may be cut.
@@ -397,11 +412,14 @@ public sealed partial class Profile
 
     public DeckLook? DeckLookOf(DeckPlace p) => DeckPages.FirstOrDefault(x => x.Id == p.Page)?.Keys.GetValueOrDefault(p.Key);
 
+    /// <summary>The look of a key, or the one that it has while nothing is chosen for it.</summary>
+    public DeckLook DeckLookNow(DeckPlace p) => DeckLookOf(p) ?? DeckPages.FirstOrDefault(x => x.Id == p.Page)?.FirstLook ?? new();
+
     /// <summary>Null puts the key back to how it was at first.</summary>
     public void SetDeckLook(DeckPlace p, DeckLook? look)
     {
         if (DeckPages.FirstOrDefault(x => x.Id == p.Page) is not { } page) return;
-        if (look == null || look == new DeckLook()) page.Keys.Remove(p.Key);
+        if (look == null || look == page.FirstLook) page.Keys.Remove(p.Key);
         else page.Keys[p.Key] = look;
     }
 
@@ -434,6 +452,8 @@ public sealed partial class Profile
         foreach (var p in DeckPages)
         {
             p.Name ??= "";
+            if (!Enum.IsDefined(p.Style)) p.Style = DeckStyle.Plain;
+            if (!Rgb.TryParse(p.StyleColor, out _)) p.StyleColor = null;
             p.Keys = (p.Keys ?? []).Where(k => k.Value != null && DeckPlace.IsKey(k.Key))
                 .ToDictionary(k => k.Key, k => k.Value.Repaired());
         }

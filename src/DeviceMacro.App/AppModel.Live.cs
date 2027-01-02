@@ -9,6 +9,8 @@ public sealed partial class AppModel
     readonly DeckFacts _facts;
     /// <summary>What Claude Code on this computer tells and asks. Nothing of it goes to the network.</summary>
     public ClaudeLink Claude { get; }
+    /// <summary>The person's own settings of Claude Code, where the connection is made only when they ask for it.</summary>
+    public ClaudeSettings ClaudeSetup { get; init; } = new(ClaudeSettings.UsualFile, Environment.ProcessPath ?? "DeviceMacro.exe");
     /// <summary>For the pictures of the lights in the window, which move like the real ones.</summary>
     public ILightFeed Feed => _feed;
     public IDeckFacts Facts => _facts;

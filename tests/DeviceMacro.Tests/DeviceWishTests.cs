@@ -152,6 +152,7 @@ public class DeviceWishTests
         try
         {
             bool busy = true;
+            await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Session.Status.Connected; }, "keyboard");
             var seen = new List<string>();
             ChangeBubble? last = null;
             ChangeBubble.Watch(model, () => w.Pages, () => busy, b => { seen.Add(b.Text); last = b; });
@@ -177,6 +178,95 @@ public class DeviceWishTests
             last!.Close();
         }
         finally { End(model, w); }
+    }
+
+    [AvaloniaFact]
+    public async Task Stream_Deck_has_icons_styles_and_keys_that_show_states()
+    {
+        static void Set(Config c)
+        {
+            var b = c.Current.ButtonsOf(DeviceIds.StreamDeck);
+            b["1/0,0"] = new() { Kind = ActionKind.Step, Step = new() { Kind = StepKind.Discord, Discord = DiscordAction.Microphone } };
+            b["1/1,0"] = new() { Kind = ActionKind.Media, Media = MediaAction.Next };
+            b["1/2,0"] = new() { Kind = ActionKind.Clock };
+            b["1/3,0"] = new() { Kind = ActionKind.Shortcut, Shortcut = ["ControlLeft", "KeyC"] };
+            b["1/4,0"] = new() { Kind = ActionKind.Variable, Variable = "score" };
+            b["1/0,1"] = new() { Kind = ActionKind.Page, Page = "+" };
+            c.Current.DeckPages[0].Keys["1,0"] = new() { Icon = "player-track-next", Label = "Next", Color = "#15803D" };
+            c.Current.DeckPages[0].Keys["3,0"] = new() { Icon = "copy", Color = "#DB2777" };
+            c.Current.DeckPages[0].Keys["0,1"] = new() { Icon = "folder", Label = "Games", Color = "#EA580C" };
+        }
+        var (model, w) = await Window(() => new(new FakeKeyboard(), new FakeInput(), deck: new FakeDeck()) { ClaudeSetup = new(Path.Combine(Directory.CreateTempSubdirectory("claude").FullName, "settings.json"), "DeviceMacro.exe") }, "Stream Deck", set: Set);
+        try
+        {
+            var page = w.StreamDeck!;
+            page.View.Select("0,0");
+            Dispatcher.UIThread.RunJobs();
+            var profile = model.Config.Current;
+            Shot(w, "wish-deck-plain");
+            // An icon that fits is offered, and it is crossed over when the microphone is muted.
+            Press(w.GetVisualDescendants().OfType<Button>().First(b => b.IsEffectivelyVisible && AutomationProperties.GetName(b) == "Microphone"));
+            Assert.Equal("microphone", profile.DeckPages[0].Keys["0,0"].Icon);
+            Assert.True(Sees(w, "When it is muted"));
+            Box(w, "Change the look by the state").IsChecked = false;
+            Assert.True(profile.DeckPages[0].Keys["0,0"].Still);
+            Assert.False(Sees(w, "When it is muted"));
+            Box(w, "Change the look by the state").IsChecked = true;
+            Shot(w, "wish-deck-icon");
+
+            Click(w, "Style");
+            Dispatcher.UIThread.RunJobs();
+            Shot(w, "wish-deck-styles");
+            var box = Box(w, "The same color on every key");
+            Assert.False(box.IsChecked);
+            Click(w, "Use on this page");
+            Assert.Equal((DeckStyle.Neon, "#15803D", "#DB2777"), (profile.DeckPages[0].Keys["1,0"].Style, profile.DeckPages[0].Keys["1,0"].Color, profile.DeckPages[0].Keys["3,0"].Color));
+            Shot(w, "wish-deck-neon");
+            foreach (var (style, name) in new[] { (DeckStyle.Glass, "glass"), (DeckStyle.Single, "single") })
+            {
+                profile.DeckPages[0].UseStyle(style, style == DeckStyle.Single ? "#00E5FF" : null);
+                model.Touch();
+                Shot(w, "wish-deck-" + name);
+            }
+            page.View.Select("1,1");
+            profile.ButtonsOf(DeviceIds.StreamDeck)["1/1,1"] = new() { Kind = ActionKind.ClaudeAnswer, Claude = ClaudeKey.Allow };
+            model.Touch();
+            Click(w, "Connect Claude Code");
+            Dispatcher.UIThread.RunJobs();
+            Shot(w, "wish-deck-claude");
+            Click(w, "Connect");
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(model.ClaudeSetup.IsConnected);
+            Assert.True(Sees(w, "Connected"));
+            model.ClaudeSetup.Disconnect();
+            page.OnKey(new KeyEventArgs { Key = Key.Z, KeyModifiers = KeyModifiers.Control }, true);
+            // A new key has the look of the page, and choosing just that does not fill the settings.
+            var place = new DeckPlace("1", "3,2");
+            Assert.Equal((DeckStyle.Single, "#00E5FF"), (profile.DeckLookNow(place).Style, profile.DeckLookNow(place).Color));
+            profile.SetDeckLook(place, profile.DeckLookNow(place));
+            Assert.Null(profile.DeckLookOf(place));
+            page.OnKey(new KeyEventArgs { Key = Key.Z, KeyModifiers = KeyModifiers.Control }, true);
+            Assert.Equal(DeckStyle.Glass, profile.DeckPages[0].Style);
+        }
+        finally { End(model, w); }
+    }
+
+    [AvaloniaFact]
+    public async Task Icon_library_is_searched()
+    {
+        var w = new IconWindow();
+        w.Show();
+        var box = w.GetVisualDescendants().OfType<TextBox>().First();
+        box.Text = "microphone";
+        Button? Off() => w.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => AutomationProperties.GetName(b) == "Microphone off");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return Off() != null; }, "the icon");
+        Shot(w, "wish-icons");
+        Press(Off()!);
+        Assert.Equal("microphone-off", w.Chosen);
+        Assert.False(w.IsVisible);
+        var c = new Config { Macros = { new() { Id = "a", Name = "Open camera", Steps = [new() { Kind = StepKind.Url, Target = "https://x.y" }] } } };
+        Assert.Equal(["camera", "world"], IconIdeas.For(c, new() { Kind = ActionKind.Macro, MacroId = "a" }).Take(2).Select(i => i.Name));
+        Assert.Empty(IconIdeas.For(c, null));
     }
 
     [AvaloniaFact]

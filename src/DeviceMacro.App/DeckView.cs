@@ -235,8 +235,10 @@ public sealed class DeckView : Control, ILivePicture
         // Bitmaps that are still drawn somewhere must not be disposed, so the collector takes the old ones.
         if (_images.Count > 400) _images.Clear();
         using var b = _painter.Draw(face, width, height);
-        return _images[(face, width, height)] = new Bitmap(PixelFormat.Bgra8888, AlphaFormat.Opaque, b.GetPixels(), new PixelSize(b.Width, b.Height), new Vector(96, 96), b.RowBytes);
+        return _images[(face, width, height)] = ToBitmap(b);
     }
+
+    internal static Bitmap ToBitmap(SkiaSharp.SKBitmap b) => new(PixelFormat.Bgra8888, AlphaFormat.Opaque, b.GetPixels(), new PixelSize(b.Width, b.Height), new Vector(96, 96), b.RowBytes);
 
     public override void Render(DrawingContext dc)
     {
